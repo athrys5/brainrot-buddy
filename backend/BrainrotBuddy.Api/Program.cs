@@ -65,6 +65,48 @@ api.MapGet("/stats/heatmap", async (DateOnly? from, DateOnly? to, StatsService s
 api.MapGet("/stats/top-authors", async (int? limit, DateOnly? from, DateOnly? to, StatsService stats) =>
     Results.Ok(await stats.TopAuthorsAsync(limit ?? 10, from, to)));
 
+api.MapGet("/settings", async (SettingsService settings) =>
+{
+    var seconds = await settings.GetSecondsPerReelAsync();
+    var tz = await settings.GetTimezoneIdAsync();
+    return Results.Ok(new SettingsDto(seconds, tz));
+});
+
+api.MapPut("/settings", async (SettingsUpdate body, SettingsService settings) =>
+{
+    try
+    {
+        if (body.SecondsPerReel.HasValue)
+            await settings.SetSecondsPerReelAsync(body.SecondsPerReel.Value);
+        if (!string.IsNullOrWhiteSpace(body.Timezone))
+            await settings.SetTimezoneAsync(body.Timezone);
+    }
+    catch (ArgumentOutOfRangeException)
+    {
+        return Results.BadRequest(new { error = "secondsPerReel must be > 0" });
+    }
+    catch (TimeZoneNotFoundException)
+    {
+        return Results.BadRequest(new { error = $"Unknown timezone: {body.Timezone}" });
+    }
+    catch (InvalidTimeZoneException)
+    {
+        return Results.BadRequest(new { error = $"Invalid timezone: {body.Timezone}" });
+    }
+
+    var seconds = await settings.GetSecondsPerReelAsync();
+    var tz = await settings.GetTimezoneIdAsync();
+    return Results.Ok(new SettingsDto(seconds, tz));
+});
+
+api.MapDelete("/data", async (AppDbContext db) =>
+{
+    var count = await db.ReelViews.CountAsync();
+    await db.ReelViews.ExecuteDeleteAsync();
+    await db.ImportBatches.ExecuteDeleteAsync();
+    return Results.Ok(new WipeResult(count));
+});
+
 api.MapPost("/import", async (HttpRequest request, AppDbContext db, InstagramImporter importer) =>
 {
     if (!request.HasFormContentType)

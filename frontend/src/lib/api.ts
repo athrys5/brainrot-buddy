@@ -30,6 +30,25 @@ export async function apiUpload<T>(path: string, file: File): Promise<T> {
   return res.json() as Promise<T>
 }
 
+export async function apiSend<T>(method: 'PUT' | 'POST' | 'DELETE', path: string, body?: unknown): Promise<T> {
+  const res = await fetch(`/api${path}`, {
+    method,
+    headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  })
+  if (!res.ok) {
+    let detail = ''
+    try {
+      const parsed = await res.json()
+      detail = parsed.error ?? JSON.stringify(parsed)
+    } catch {
+      detail = await res.text()
+    }
+    throw new Error(`${method} /api${path} failed: ${res.status} ${detail}`)
+  }
+  return res.json() as Promise<T>
+}
+
 export interface PingResponse {
   message: string
   time: string
@@ -46,12 +65,21 @@ export interface ImportResult {
   dateRange: DateRange | null
 }
 
+export interface BrainrotBreakdown {
+  volume: number
+  lateNight: number
+  binge: number
+  lateNightShare: number
+  longestBingeReels: number
+}
+
 export interface Summary {
   total: number
   days: number
   avgPerDay: number
   estimatedSeconds: number
   brainrotScore: number
+  breakdown: BrainrotBreakdown
 }
 
 export interface PerDayPoint {
@@ -81,4 +109,24 @@ export const stats = {
   heatmap: (q: StatsQuery = {}) => apiGet<HeatmapCell[]>('/stats/heatmap', q),
   topAuthors: (q: StatsQuery & { limit?: number } = {}) =>
     apiGet<TopAuthor[]>('/stats/top-authors', q),
+}
+
+export interface AppSettings {
+  secondsPerReel: number
+  timezone: string
+}
+
+export interface SettingsUpdate {
+  secondsPerReel?: number
+  timezone?: string
+}
+
+export interface WipeResult {
+  deleted: number
+}
+
+export const settingsApi = {
+  get: () => apiGet<AppSettings>('/settings'),
+  update: (body: SettingsUpdate) => apiSend<AppSettings>('PUT', '/settings', body),
+  wipe: () => apiSend<WipeResult>('DELETE', '/data'),
 }

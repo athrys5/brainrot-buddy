@@ -51,19 +51,69 @@ public class StatsService
         var secondsPerReel = await _settings.GetSecondsPerReelAsync();
         var rows = await LoadTimestampsAsync(from, to, tz);
 
+        var emptyBreakdown = new BrainrotBreakdown(0, 0, 0, 0, 0);
         if (rows.Count == 0)
-            return new SummaryDto(0, 0, 0, 0, 0);
+            return new SummaryDto(0, 0, 0, 0, 0, emptyBreakdown);
 
-        var localDays = rows
-            .Select(utc => TimeZoneInfo.ConvertTimeFromUtc(utc, tz).Date)
-            .Distinct()
-            .Count();
+        var localTimestamps = rows
+            .Select(utc => TimeZoneInfo.ConvertTimeFromUtc(utc, tz))
+            .ToList();
 
+        var localDays = localTimestamps.Select(t => t.Date).Distinct().Count();
         var total = rows.Count;
         var avg = localDays == 0 ? 0 : Math.Round((double)total / localDays, 2);
         var estSeconds = (long)total * secondsPerReel;
 
-        return new SummaryDto(total, localDays, avg, estSeconds, 0);
+        var (score, breakdown) = ComputeBrainrotScore(localTimestamps, localDays);
+
+        return new SummaryDto(total, localDays, avg, estSeconds, score, breakdown);
+    }
+
+    // Brainrot Score formula (v1, spec §6 F2):
+    //   40% normalized daily volume (soft cap 100 reels/day)
+    //   30% share of views in 23:00–03:00 local time
+    //   30% longest binge session (soft cap 50 consecutive reels)
+    private static (int score, BrainrotBreakdown breakdown) ComputeBrainrotScore(
+        List<DateTime> localTimestamps, int distinctDays)
+    {
+        if (localTimestamps.Count == 0 || distinctDays == 0)
+            return (0, new BrainrotBreakdown(0, 0, 0, 0, 0));
+
+        double avgPerDay = (double)localTimestamps.Count / distinctDays;
+        int volume = (int)Math.Round(Math.Min(avgPerDay / 100.0, 1.0) * 40);
+
+        int lateCount = localTimestamps.Count(t => t.Hour >= 23 || t.Hour < 3);
+        double lateShare = (double)lateCount / localTimestamps.Count;
+        int lateNight = (int)Math.Round(lateShare * 30);
+
+        int longest = LongestBingeSession(localTimestamps);
+        int binge = (int)Math.Round(Math.Min(longest / 50.0, 1.0) * 30);
+
+        int total = Math.Clamp(volume + lateNight + binge, 0, 100);
+        return (total, new BrainrotBreakdown(volume, lateNight, binge, lateShare, longest));
+    }
+
+    // A binge session = consecutive views with gaps < 5 minutes.
+    private static int LongestBingeSession(List<DateTime> timestamps)
+    {
+        if (timestamps.Count == 0) return 0;
+
+        var sorted = timestamps.OrderBy(t => t).ToList();
+        int longest = 1;
+        int current = 1;
+        for (int i = 1; i < sorted.Count; i++)
+        {
+            if ((sorted[i] - sorted[i - 1]).TotalMinutes < 5)
+            {
+                current++;
+                if (current > longest) longest = current;
+            }
+            else
+            {
+                current = 1;
+            }
+        }
+        return longest;
     }
 
     public async Task<List<PerDayPoint>> PerDayAsync(DateOnly? from, DateOnly? to)

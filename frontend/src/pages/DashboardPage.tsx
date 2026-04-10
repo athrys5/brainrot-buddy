@@ -141,11 +141,7 @@ function KpiGrid({ summary }: { summary: Summary }) {
       <Kpi label="Active days" value={summary.days.toString()} />
       <Kpi label="Avg / day" value={summary.avgPerDay.toFixed(1)} />
       <Kpi label="Time spent" value={`${hours}h`} sub={`${days} days`} />
-      <Kpi
-        label="Brainrot Score"
-        value={summary.brainrotScore.toString()}
-        sub="coming in M5"
-      />
+      <BrainrotScoreCard summary={summary} />
     </div>
   )
 }
@@ -158,6 +154,90 @@ function Kpi({ label, value, sub }: { label: string; value: string; sub?: string
       {sub && <div className="text-xs text-gray-500 mt-1">{sub}</div>}
     </div>
   )
+}
+
+function BrainrotScoreCard({ summary }: { summary: Summary }) {
+  const [open, setOpen] = useState(false)
+  const { brainrotScore: score, breakdown } = summary
+  const label = scoreLabel(score)
+
+  return (
+    <div
+      className="relative rounded-lg bg-gray-900 border border-gray-800 p-4 cursor-help"
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => setOpen(false)}
+      onClick={() => setOpen((v) => !v)}
+    >
+      <div className="text-xs uppercase tracking-wider text-gray-500">Brainrot Score</div>
+      <div className="mt-1 text-2xl font-semibold text-white">
+        {score}
+        <span className="text-sm text-gray-500">/100</span>
+      </div>
+      <div className="text-xs text-purple-400 mt-1">{label}</div>
+
+      {open && (
+        <div className="absolute z-10 right-0 top-full mt-2 w-72 rounded-md bg-gray-950 border border-gray-700 p-3 shadow-xl text-left">
+          <div className="text-xs text-gray-400 mb-2">
+            0–100 composite across three signals:
+          </div>
+          <BreakdownRow
+            label="Daily volume"
+            score={breakdown.volume}
+            max={40}
+            sub={`${summary.avgPerDay.toFixed(1)} reels/day`}
+          />
+          <BreakdownRow
+            label="Late night (23:00–03:00)"
+            score={breakdown.lateNight}
+            max={30}
+            sub={`${(breakdown.lateNightShare * 100).toFixed(1)}% of views`}
+          />
+          <BreakdownRow
+            label="Longest binge"
+            score={breakdown.binge}
+            max={30}
+            sub={`${breakdown.longestBingeReels} consecutive reels`}
+          />
+        </div>
+      )}
+    </div>
+  )
+}
+
+function BreakdownRow({
+  label,
+  score,
+  max,
+  sub,
+}: {
+  label: string
+  score: number
+  max: number
+  sub: string
+}) {
+  const pct = Math.round((score / max) * 100)
+  return (
+    <div className="mb-2 last:mb-0">
+      <div className="flex justify-between text-xs text-gray-300">
+        <span>{label}</span>
+        <span className="text-gray-500">
+          {score}/{max}
+        </span>
+      </div>
+      <div className="h-1 bg-gray-800 rounded-full overflow-hidden mt-1">
+        <div className="h-full bg-purple-500" style={{ width: `${pct}%` }} />
+      </div>
+      <div className="text-[10px] text-gray-500 mt-0.5">{sub}</div>
+    </div>
+  )
+}
+
+function scoreLabel(score: number): string {
+  if (score >= 80) return 'terminally cooked'
+  if (score >= 60) return 'heavy rotation'
+  if (score >= 40) return 'moderate brainrot'
+  if (score >= 20) return 'casual scroller'
+  return 'barely online'
 }
 
 function PerDayChart({ data }: { data: PerDayPoint[] }) {
